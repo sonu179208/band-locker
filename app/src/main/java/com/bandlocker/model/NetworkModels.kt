@@ -27,7 +27,7 @@ enum class NetworkModePreset(
         label = "Auto (5G/4G/3G/2G)",
         summary = "Default carrier automatic selection",
         rilPreferredMode = 33, // NETWORK_MODE_NR_LTE_GSM_WCDMA
-        allowedNetworkTypeBitmask = 0xFFFFFFFFL
+        allowedNetworkTypeBitmask = 0xFFFFFL
     ),
     NR_ONLY(
         id = "nr_only",
@@ -71,6 +71,9 @@ enum class NetworkModePreset(
         rilPreferredMode = 1, // NETWORK_MODE_GSM_ONLY
         allowedNetworkTypeBitmask = (1L shl 0) or (1L shl 1) or (1L shl 15)
     );
+
+    val binaryBitmask: String
+        get() = allowedNetworkTypeBitmask.toString(2).padStart(20, '0')
 
     companion object {
         fun fromId(id: String?): NetworkModePreset =
@@ -165,13 +168,20 @@ data class DeviceCapabilities(
     val boardPlatform: String,
     val basebandVersion: String,
     val chipsetFamily: ChipsetFamily,
+    val isOplusColorOs: Boolean,
     val hasRoot: Boolean,
     val rootIdentity: String,
+    val shizukuStatus: String,
+    val hasShizukuReady: Boolean,
     val detectedAtNodes: List<String>,
     val hasRadioInfoActivity: Boolean,
     val hasSamsungServiceMode: Boolean,
-    val hasMtkEngineerMode: Boolean
-)
+    val hasMtkEngineerMode: Boolean,
+    val hasOplusEngineerMode: Boolean
+) {
+    val hasPrivilegedShell: Boolean
+        get() = hasRoot || hasShizukuReady
+}
 
 data class LockActionResult(
     val success: Boolean,

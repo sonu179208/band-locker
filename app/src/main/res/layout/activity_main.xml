@@ -178,6 +178,67 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- Shizuku Setup Banner (for Non-Root devices like OPPO ColorOS) -->
+            <LinearLayout
+                android:id="@+id/cardShizuku"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvShizukuTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Unlock Non-Root 5G/4G Locking with Shizuku"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvShizukuDesc"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="No root needed. Start Shizuku using Wireless Debugging to run Android's 5G Only / 4G Only lock directly on OPPO, Realme, OnePlus, Samsung &amp; Pixel."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnShizukuAction"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_btn_primary"
+                        android:text="Setup / Authorize Shizuku"
+                        android:textAllCaps="false"
+                        android:textColor="@color/bg_root"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnRecheckPrivilege"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:paddingHorizontal="14dp"
+                        android:text="Recheck"
+                        android:textAllCaps="false"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- PANEL 1: LIVE & MODE -->
             <LinearLayout
                 android:id="@+id/panelMonitor"
@@ -320,11 +381,22 @@
                         android:layout_height="42dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_btn_primary"
-                        android:text="Apply Selected Network Mode (Root)"
+                        android:text="Apply Network Mode (Shizuku / Root)"
                         android:textAllCaps="false"
                         android:textColor="@color/bg_root"
                         android:textSize="13sp"
                         android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnCycleAirplane"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="Refresh Radio (Cycle Airplane 2s)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"

@@ -9,9 +9,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.android.phone" />
         <package android:name="com.android.settings" />
         <package android:name="com.mediatek.engineermode" />
+        <package android:name="com.oplus.engineermode" />
+        <package android:name="com.oppo.engineermode" />
         <package android:name="com.sec.android.RilServiceModeApp" />
         <package android:name="com.samsung.android.app.telephonyui" />
         <intent>

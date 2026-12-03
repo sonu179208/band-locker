@@ -3,8 +3,10 @@ package com.bandlocker.ui
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,6 +27,7 @@ import com.bandlocker.R
 import com.bandlocker.band.BandCatalog
 import com.bandlocker.engine.BandLockEngine
 import com.bandlocker.engine.DeviceDetector
+import com.bandlocker.engine.ShizukuBridge
 import com.bandlocker.model.CellularBand
 import com.bandlocker.model.DeviceCapabilities
 import com.bandlocker.model.LiveCellSnapshot
@@ -34,6 +37,7 @@ import com.bandlocker.model.SimSlotInfo
 import com.bandlocker.prefs.BandPrefs
 import com.bandlocker.service.BandWatchdogService
 import com.bandlocker.telephony.TelephonyMonitor
+import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedModePreset: NetworkModePreset = NetworkModePreset.AUTO_ALL
     private var activeTabIndex = 0
     private var lastSnapshot: LiveCellSnapshot? = null
+    private var activeSlotIndex: Int = 0
 
     // Views
     private lateinit var tvDeviceBadge: TextView
@@ -66,6 +71,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var panelBands: LinearLayout
     private lateinit var panelWatchdog: LinearLayout
     private lateinit var cardPermissions: LinearLayout
+    private lateinit var cardShizuku: LinearLayout
+    private lateinit var tvShizukuTitle: TextView
+    private lateinit var tvShizukuDesc: TextView
+    private lateinit var btnShizukuAction: Button
     private lateinit var tvLiveQuality: TextView
     private lateinit var tvLiveBand: TextView
     private lateinit var tvLiveCarrier: TextView
@@ -103,6 +112,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
+        mainHandler.post { loadDeviceCapabilities() }
+    }
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == ShizukuBridge.REQUEST_CODE_SHIZUKU) {
+            mainHandler.post {
+                loadDeviceCapabilities()
+                val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    "Shizuku authorized! You can now lock 5G/4G modes directly."
+                } else {
+                    "Shizuku permission denied."
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -121,6 +148,12 @@ class MainActivity : AppCompatActivity() {
         setupWatchdogControls()
         setupClickListeners()
 
+        try {
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener)
+            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+        } catch (_: Exception) {
+        }
+
         updateBitmaskPreview()
         updatePermissionBanner()
         loadDeviceCapabilities()
@@ -129,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionBanner()
+        loadDeviceCapabilities()
         refreshSimsAndLiveCell()
         refreshWatchdogUi()
         mainHandler.removeCallbacks(autoRefreshRunnable)
@@ -142,6 +176,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+            Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        } catch (_: Exception) {
+        }
+        ShizukuBridge.unbind()
         ioExecutor.shutdownNow()
     }
 
@@ -157,6 +197,10 @@ class MainActivity : AppCompatActivity() {
         panelBands = findViewById(R.id.panelBands)
         panelWatchdog = findViewById(R.id.panelWatchdog)
         cardPermissions = findViewById(R.id.cardPermissions)
+        cardShizuku = findViewById(R.id.cardShizuku)
+        tvShizukuTitle = findViewById(R.id.tvShizukuTitle)
+        tvShizukuDesc = findViewById(R.id.tvShizukuDesc)
+        btnShizukuAction = findViewById(R.id.btnShizukuAction)
         tvLiveQuality = findViewById(R.id.tvLiveQuality)
         tvLiveBand = findViewById(R.id.tvLiveBand)
         tvLiveCarrier = findViewById(R.id.tvLiveCarrier)
@@ -208,11 +252,24 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnGrantPermissions).setOnClickListener {
             requestRequiredPermissions()
         }
+        btnShizukuAction.setOnClickListener {
+            handleShizukuAction()
+        }
+        findViewById<Button>(R.id.btnRecheckPrivilege).setOnClickListener {
+            loadDeviceCapabilities()
+        }
         findViewById<Button>(R.id.btnRefreshLive).setOnClickListener {
             refreshLiveCellOnly()
         }
         findViewById<Button>(R.id.btnApplyModeRoot).setOnClickListener {
-            applySelectedNetworkModeRoot()
+            applySelectedNetworkMode()
+        }
+        findViewById<Button>(R.id.btnCycleAirplane).setOnClickListener {
+            val caps = capabilities ?: return@setOnClickListener
+            ioExecutor.execute {
+                val res = lockEngine.cycleAirplaneMode(caps)
+                mainHandler.post { handleLockResult(res, tvActionFeedback) }
+            }
         }
         findViewById<Button>(R.id.btnOpenRadioInfo).setOnClickListener {
             val caps = capabilities ?: return@setOnClickListener
@@ -541,22 +598,33 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post {
                 capabilities = caps
                 tvDeviceBadge.text = "${caps.manufacturer} ${caps.model} · ${caps.chipsetFamily.displayName}"
-                tvRootBadge.text = if (caps.hasRoot) "ROOTED" else "NON-ROOT"
-                tvRootBadge.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (caps.hasRoot) R.color.accent_emerald else R.color.accent_amber
-                    )
-                )
+                when {
+                    caps.hasRoot -> {
+                        tvRootBadge.text = "ROOTED"
+                        tvRootBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_emerald))
+                        cardShizuku.visibility = View.GONE
+                    }
+                    caps.hasShizukuReady -> {
+                        tvRootBadge.text = "SHIZUKU"
+                        tvRootBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_emerald))
+                        cardShizuku.visibility = View.GONE
+                    }
+                    else -> {
+                        tvRootBadge.text = "NON-ROOT"
+                        tvRootBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+                        updateShizukuBanner(caps)
+                    }
+                }
                 tvDiagnostics.text = buildString {
                     appendLine("Device: ${caps.manufacturer} ${caps.brand} ${caps.model}")
-                    appendLine("Android: ${caps.androidVersion} (API ${caps.sdkInt})")
+                    appendLine("Android: ${caps.androidVersion} (API ${caps.sdkInt}) · Oplus/ColorOS=${caps.isOplusColorOs}")
                     appendLine("Chipset Family: ${caps.chipsetFamily.displayName}")
                     appendLine("Hardware / Platform: ${caps.hardware} / ${caps.boardPlatform}")
                     appendLine("Baseband: ${caps.basebandVersion}")
                     appendLine("Root (su): ${if (caps.hasRoot) "Granted (${caps.rootIdentity})" else "Not detected"}")
+                    appendLine("Shizuku: ${caps.shizukuStatus}")
                     appendLine("AT Nodes: ${if (caps.detectedAtNodes.isEmpty()) "None accessible" else caps.detectedAtNodes.joinToString(", ")}")
-                    append("Hidden Menus: RadioInfo=${caps.hasRadioInfoActivity}, Samsung=${caps.hasSamsungServiceMode}, MTK=${caps.hasMtkEngineerMode}")
+                    append("Hidden Menus: RadioInfo=${caps.hasRadioInfoActivity}, Samsung=${caps.hasSamsungServiceMode}, MTK=${caps.hasMtkEngineerMode}, Oplus=${caps.hasOplusEngineerMode}")
                 }
             }
         }
@@ -583,15 +651,19 @@ class MainActivity : AppCompatActivity() {
     private fun renderSimSelector(sims: List<SimSlotInfo>) {
         if (sims.size <= 1) {
             hsvSimSelector.visibility = View.GONE
-            if (sims.size == 1 && prefs.selectedSubId != sims.first().subscriptionId) {
-                prefs.selectedSubId = sims.first().subscriptionId
+            sims.firstOrNull()?.let { first ->
+                activeSlotIndex = first.slotIndex
+                if (prefs.selectedSubId != first.subscriptionId) {
+                    prefs.selectedSubId = first.subscriptionId
+                }
             }
             return
         }
         hsvSimSelector.visibility = View.VISIBLE
         llSimChips.removeAllViews()
-        val activeId = prefs.selectedSubId.takeIf { id -> sims.any { it.subscriptionId == id } }
-            ?: sims.first().subscriptionId
+        val activeSim = sims.firstOrNull { it.subscriptionId == prefs.selectedSubId } ?: sims.first()
+        val activeId = activeSim.subscriptionId
+        activeSlotIndex = activeSim.slotIndex
         prefs.selectedSubId = activeId
 
         for (sim in sims) {
@@ -615,6 +687,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = lp
                 setOnClickListener {
                     prefs.selectedSubId = sim.subscriptionId
+                    activeSlotIndex = sim.slotIndex
                     renderSimSelector(sims)
                     refreshLiveCellOnly()
                 }
@@ -652,11 +725,64 @@ class MainActivity : AppCompatActivity() {
         refreshWatchdogUi()
     }
 
-    private fun applySelectedNetworkModeRoot() {
+    private fun updateShizukuBanner(caps: DeviceCapabilities) {
+        cardShizuku.visibility = View.VISIBLE
+        when (ShizukuBridge.getStatus(this)) {
+            ShizukuBridge.Status.NOT_INSTALLED -> {
+                tvShizukuTitle.text = "No Root? Use Shizuku for 5G/4G Locking"
+                tvShizukuDesc.text = if (caps.isOplusColorOs) {
+                    "OPPO/ColorOS blocks *#*#3646633#*#* on non-root phones. Install Shizuku & start it via Wireless Debugging (no PC/root needed) to lock 5G Only / 4G Only directly."
+                } else {
+                    "Install Shizuku & start via Wireless Debugging to lock 5G/4G modes without root."
+                }
+                btnShizukuAction.text = "Get Shizuku App"
+            }
+            ShizukuBridge.Status.NOT_RUNNING -> {
+                tvShizukuTitle.text = "Shizuku Installed · Start Service"
+                tvShizukuDesc.text = "Open Shizuku -> 'Start via Wireless debugging' (enable Developer Options -> Wireless debugging), then come back and tap Recheck."
+                btnShizukuAction.text = "Open Shizuku"
+            }
+            ShizukuBridge.Status.PERMISSION_REQUIRED -> {
+                tvShizukuTitle.text = "Shizuku Running · Authorize Band Locker"
+                tvShizukuDesc.text = "Shizuku is active! Tap below to grant Band Locker permission to switch 5G/4G network modes."
+                btnShizukuAction.text = "Authorize Shizuku"
+            }
+            ShizukuBridge.Status.READY -> {
+                cardShizuku.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun handleShizukuAction() {
+        when (ShizukuBridge.getStatus(this)) {
+            ShizukuBridge.Status.NOT_INSTALLED -> {
+                val url = "https://github.com/RikkaApps/Shizuku/releases"
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+            ShizukuBridge.Status.NOT_RUNNING -> {
+                val launch = packageManager.getLaunchIntentForPackage(ShizukuBridge.SHIZUKU_PACKAGE)
+                if (launch != null) {
+                    startActivity(launch)
+                } else {
+                    Toast.makeText(this, "Open Shizuku app and start via Wireless debugging", Toast.LENGTH_LONG).show()
+                }
+            }
+            ShizukuBridge.Status.PERMISSION_REQUIRED -> {
+                if (!ShizukuBridge.requestPermission()) {
+                    Toast.makeText(this, "Could not prompt Shizuku. Open Shizuku app and retry.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            ShizukuBridge.Status.READY -> loadDeviceCapabilities()
+        }
+    }
+
+    private fun applySelectedNetworkMode() {
         val caps = capabilities ?: return
         val preset = selectedModePreset
+        val slot = lastSnapshot?.slotIndex ?: activeSlotIndex
+        val subId = prefs.selectedSubId
         ioExecutor.execute {
-            val res = lockEngine.applyNetworkModeRoot(prefs.selectedSubId, preset, caps)
+            val res = lockEngine.applyNetworkMode(slot, subId, preset, caps)
             mainHandler.post { handleLockResult(res, tvActionFeedback) }
         }
     }

@@ -45,7 +45,16 @@ object DeviceDetector {
             canResolve(pm, "com.android.settings", "com.android.settings.RadioInfo")
         val hasSamsungMode = canResolve(pm, "com.sec.android.RilServiceModeApp", "com.sec.android.RilServiceModeApp.ServiceModeApp") ||
             canResolve(pm, "com.samsung.android.app.telephonyui", "com.samsung.android.app.telephonyui.hiddennetworksetting.MainActivity")
-        val hasMtkMode = canResolve(pm, "com.mediatek.engineermode", "com.mediatek.engineermode.EngineerMode")
+        val hasMtkMode = canResolve(pm, "com.mediatek.engineermode", "com.mediatek.engineermode.EngineerMode") ||
+            isPackageInstalled(pm, "com.mediatek.engineermode")
+        val hasOplusMode = isPackageInstalled(pm, "com.oplus.engineermode") ||
+            isPackageInstalled(pm, "com.oppo.engineermode")
+
+        val mfgBrand = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+        val isOplus = mfgBrand.contains("oppo") || mfgBrand.contains("realme") || mfgBrand.contains("oneplus")
+
+        val shizukuStatusEnum = ShizukuBridge.getStatus(context)
+        val hasShizukuReady = shizukuStatusEnum == ShizukuBridge.Status.READY
 
         return DeviceCapabilities(
             manufacturer = Build.MANUFACTURER,
@@ -57,12 +66,16 @@ object DeviceDetector {
             boardPlatform = boardPlatform,
             basebandVersion = baseband.ifBlank { "Unavailable" },
             chipsetFamily = chipset,
+            isOplusColorOs = isOplus,
             hasRoot = hasRoot,
             rootIdentity = rootIdentity,
+            shizukuStatus = shizukuStatusEnum.name,
+            hasShizukuReady = hasShizukuReady,
             detectedAtNodes = detectedAtNodes,
             hasRadioInfoActivity = hasRadioInfo,
             hasSamsungServiceMode = hasSamsungMode,
-            hasMtkEngineerMode = hasMtkMode
+            hasMtkEngineerMode = hasMtkMode,
+            hasOplusEngineerMode = hasOplusMode
         )
     }
 
@@ -116,6 +129,16 @@ object DeviceDetector {
         return try {
             val intent = Intent().setComponent(ComponentName(pkg, cls))
             pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isPackageInstalled(pm: PackageManager, pkg: String): Boolean {
+        return try {
+            pm.getPackageInfo(pkg, 0)
+            true
         } catch (_: Exception) {
             false
         }
