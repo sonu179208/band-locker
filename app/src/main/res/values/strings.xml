@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Band Locker</string>
+    <string name="app_subtitle">Cellular RF Monitor &amp; Band Lock Utility</string>
+    <string name="tab_monitor">Live &amp; Mode</string>
+    <string name="tab_bands">Band Lock</string>
+    <string name="tab_watchdog">Guard &amp; Diag</string>
+</resources>
