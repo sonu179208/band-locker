@@ -76,10 +76,14 @@ object ShizukuBridge {
 
     fun runCommand(context: Context, command: String): RootShell.ShellOutput {
         if (getStatus(context) != Status.READY) {
-            return RootShell.ShellOutput(-1, "", "Shizuku not ready")
+            return RootShell.ShellOutput(-1, "", "Shizuku not ready (status=${getStatus(context)})")
         }
         val svc = ensureService(context)
-            ?: return RootShell.ShellOutput(-1, "", "Failed to bind Shizuku UserService")
+            ?: return RootShell.ShellOutput(
+                -1,
+                "",
+                "Failed to bind Shizuku UserService. On OPPO/ColorOS, enable 'Disable permission monitoring' in Developer options and restart Shizuku."
+            )
 
         return try {
             val raw = svc.exec(command)

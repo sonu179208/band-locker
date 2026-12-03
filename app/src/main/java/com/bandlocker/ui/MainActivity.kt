@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -257,6 +258,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnRecheckPrivilege).setOnClickListener {
             loadDeviceCapabilities()
+        }
+        findViewById<Button>(R.id.btnOpenDevOptions).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
         }
         findViewById<Button>(R.id.btnRefreshLive).setOnClickListener {
             refreshLiveCellOnly()
@@ -739,12 +747,20 @@ class MainActivity : AppCompatActivity() {
             }
             ShizukuBridge.Status.NOT_RUNNING -> {
                 tvShizukuTitle.text = "Shizuku Installed · Start Service"
-                tvShizukuDesc.text = "Open Shizuku -> 'Start via Wireless debugging' (enable Developer Options -> Wireless debugging), then come back and tap Recheck."
+                tvShizukuDesc.text = if (caps.isOplusColorOs) {
+                    "OPPO/ColorOS: Open Developer options -> turn ON 'Disable permission monitoring', then restart Shizuku via Wireless debugging."
+                } else {
+                    "Open Shizuku -> 'Start via Wireless debugging', then tap Recheck."
+                }
                 btnShizukuAction.text = "Open Shizuku"
             }
             ShizukuBridge.Status.PERMISSION_REQUIRED -> {
                 tvShizukuTitle.text = "Shizuku Running · Authorize Band Locker"
-                tvShizukuDesc.text = "Shizuku is active! Tap below to grant Band Locker permission to switch 5G/4G network modes."
+                tvShizukuDesc.text = if (caps.isOplusColorOs) {
+                    "Shizuku is active! If authorization or locking fails, turn ON 'Disable permission monitoring' in Developer options and restart Shizuku."
+                } else {
+                    "Shizuku is active! Tap below to grant Band Locker permission to switch 5G/4G network modes."
+                }
                 btnShizukuAction.text = "Authorize Shizuku"
             }
             ShizukuBridge.Status.READY -> {
